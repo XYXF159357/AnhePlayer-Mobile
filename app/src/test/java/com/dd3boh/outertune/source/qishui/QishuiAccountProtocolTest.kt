@@ -2,6 +2,7 @@ package com.dd3boh.outertune.source.qishui
 
 import com.dd3boh.outertune.source.lx.LxSearchSource
 import com.dd3boh.outertune.source.lx.lxJson
+import com.dd3boh.outertune.source.lx.qishuiSearchTrack
 import com.dd3boh.outertune.source.lx.qishuiText
 import com.dd3boh.outertune.source.lx.toMediaMetadata
 import kotlinx.coroutines.runBlocking
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -171,7 +173,58 @@ class QishuiAccountProtocolTest {
     }
 
     @Test
-    fun routesOnlyExplicitPublicPlaylistsToTheDirectoryAndPreservesTheOpaqueCursor() = runBlocking {
+    fun extractsDirectoryVidAndBitRatesFromPlayerInfoWithoutPlaybackCredentials() {
+        // 车机目录把 vid 与整曲档位放在 player_info 中；只能保留目录字段，不得复制播放地址或凭据。
+        val result = QishuiAccountResponses.playlistTracks(
+            json(
+                """{"status_code":0,"has_more":false,"media_resources":[
+                {"entity":{"track_wrapper":{"track":{
+                    "id":"6928594721585498114","name":"Confident","duration":248147,
+                    "artists":[{"id":"a1","name":"Justin Bieber"}],
+                    "player_info":{
+                        "vid":"v07ad6ac0000c0n6nprl9hqhpqqv0bm0",
+                        "full":{
+                            "vid":"v07ad6ac0000c0n6nprl9hqhpqqv0bm0",
+                            "bit_rates":[{"br":881092,"quality":"lossless","size":19044927},{"br":132231,"quality":"higher","size":2858176,"extra":"drop"}],
+                            "video_model_info":{"url_player_info":"https://secret.example/playlist","video_model":"{\"video_list\":[{\"main_url\":\"https://secret.example/audio\"}]}"}
+                        },
+                        "preview":{"vid":"preview-vid","bit_rates":[{"br":68235,"quality":"medium","size":1474910}]}
+                    }
+                }}}}]}""",
+            ),
+        )
+        val raw = result.songs.items.single().raw!!
+        assertEquals("v07ad6ac0000c0n6nprl9hqhpqqv0bm0", raw.qishuiText("vid"))
+        val bitRates = raw["bit_rates"] as kotlinx.serialization.json.JsonArray
+        assertEquals(2, bitRates.size)
+        val first = bitRates.first().jsonObject
+        assertEquals("lossless", first.qishuiText("quality"))
+        assertEquals(19044927L, first["size"]!!.jsonPrimitive.long)
+        assertFalse(first.containsKey("extra"))
+        val serialized = raw.toString()
+        assertFalse(serialized.contains("player_info"))
+        assertFalse(serialized.contains("secret.example"))
+        assertFalse(serialized.contains("preview-vid"))
+    }
+
+    @Test
+    fun searchShapedTracksKeepDirectoryVidAndBitRatesFromPlayerInfo() {
+        val track = json(
+            """{"base_info":{"id":"7146240707408168993","name":"晴天","duration_ms":202052},
+            "related_info":{"artist_links":[{"name":"周杰伦"}]},
+            "player_info":{"vid":"v02ad6g10000dc29it7og65ipmqhq560",
+                "full":{"bit_rates":[{"br":132231,"quality":"higher","size":2858176}]}}
+            }""".trimIndent(),
+        )
+        val info = qishuiSearchTrack(track)
+        val raw = info.raw!!
+        assertEquals("v02ad6g10000dc29it7og65ipmqhq560", raw.qishuiText("vid"))
+        assertEquals(1, (raw["bit_rates"] as kotlinx.serialization.json.JsonArray).size)
+        assertFalse(raw.toString().contains("player_info"))
+    }
+
+    @Test
+    fun readsCarPlaylistPagesThroughThePublicDirectoryAndPreservesTheOpaqueCursor() = runBlocking {
         val metadata = QishuiAccountResponses.carPlaylistMetadata(
             json(
                 """{"base_info":{"id":9007199254740993011,"owner_id":9007199254740993022,"title":"测试歌单","type":2,"is_private":false},
@@ -179,7 +232,7 @@ class QishuiAccountProtocolTest {
             ),
         )!!
         val requests = mutableListOf<JsonObject>()
-        val first = readQishuiCarPlaylistPage(metadata, null, readDirectory = { body ->
+        val first = readQishuiCarPlaylistPage(metadata, null) { body ->
             requests += body
             json(
                 """{"has_more":true,"next_cursor":"page/+002=","media_entities":[
@@ -188,7 +241,7 @@ class QishuiAccountProtocolTest {
                 {"entity":{"media":{"track_entity":{"base_info":{"id":"2","name":"次曲"}}}}}],
                 "playlist":{"base_info":{"title":"测试歌单"}}}""",
             )
-        }, readAccount = { error("公开曲目不使用账号票据") })
+        }
         assertEquals("测试歌单", first.title)
         assertEquals(listOf("9007199254740993033", "2"), first.songs.items.map { it.songmid })
         assertEquals("歌手", first.songs.items.first().singer)
@@ -196,10 +249,10 @@ class QishuiAccountProtocolTest {
         assertEquals("page/+002=", first.nextCursor)
         assertTrue(first.songs.hasMore)
 
-        val last = readQishuiCarPlaylistPage(metadata, first.nextCursor, readDirectory = { body ->
+        val last = readQishuiCarPlaylistPage(metadata, first.nextCursor) { body ->
             requests += body
             json("""{"has_more":false,"media_entities":[{"entity":{"track":{"id":"3","name":"末曲"}}}]}""")
-        }, readAccount = { error("公开曲目不使用账号票据") })
+        }
         assertEquals("qs_3", last.songs.items.single().id)
         assertNull(last.nextCursor)
         assertEquals("0", requests.first().qishuiText("cursor"))
@@ -211,19 +264,23 @@ class QishuiAccountProtocolTest {
     }
 
     @Test
-    fun restrictedUnknownAndLikedListsUseTheCurrentAccountOnly() = runBlocking {
+    fun likedAndPrivateListsKeepTheirDirectoryParametersAndOwnerFallback() = runBlocking {
         val entries = listOf("\"is_private\":true,\"type\":2", "\"type\":2", "\"is_private\":false,\"type\":1")
         for ((index, fields) in entries.withIndex()) {
             val playlist = QishuiAccountResponses.carPlaylistMetadata(
                 json("""{"base_info":{"id":"99","title":"我的歌单",$fields},"relation_info":{"owner":{"id":"owner-one"}}}"""),
             )!!
-            val response = readQishuiCarPlaylistPage(playlist, null, readDirectory = {
-                error("权限未知、私密或喜欢的歌单不能走公共目录")
-            }, readAccount = { body ->
+            val response = readQishuiCarPlaylistPage(playlist, null) { body ->
                 assertEquals("owner-one", body.qishuiText("owner_id"))
-                if (index == 2) assertEquals("1", body.qishuiText("type")) else assertEquals(JsonNull, body["type"])
+                if (index == 2) {
+                    assertEquals("1", body.qishuiText("type"))
+                    assertEquals("", body.qishuiText("cursor"))
+                } else {
+                    assertEquals(JsonNull, body["type"])
+                    assertEquals("0", body.qishuiText("cursor"))
+                }
                 json("""{"media_entities":[],"has_more":false}""")
-            })
+            }
             assertTrue(response.songs.items.isEmpty())
         }
         val defaultOwner = QishuiAccountResponses.carPlaylistMetadata(json("""{"base_info":{"id":"99","title":"我的歌单"}}"""), "current-owner")
@@ -231,8 +288,12 @@ class QishuiAccountProtocolTest {
         val publicWithoutOwner = QishuiAccountResponses.carPlaylistMetadata(
             json("""{"base_info":{"id":"99","title":"公开歌单","type":2,"is_private":false}}"""), "current-owner",
         )
-        assertTrue(publicWithoutOwner!!.usesPublicDirectory)
-        assertNull(publicWithoutOwner.ownerId)
+        assertNull(publicWithoutOwner!!.ownerId)
+        assertTrue(publicWithoutOwner.isExplicitlyPublic)
+        val privateList = QishuiAccountResponses.carPlaylistMetadata(
+            json("""{"base_info":{"id":"98","title":"私密歌单","type":2,"is_private":true}}"""), "current-owner",
+        )
+        assertFalse(privateList!!.isExplicitlyPublic)
     }
 
     @Test
