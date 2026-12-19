@@ -23,7 +23,10 @@ import com.dd3boh.outertune.playback.downloadManager.StagedDownload
 import com.dd3boh.outertune.playback.downloadManager.canReconcileDownloadScan
 import com.dd3boh.outertune.playback.downloadManager.withDownloadStorageAccess
 import com.dd3boh.outertune.source.lx.LxSourceRuntime
+import com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX
+import com.dd3boh.outertune.source.kugou.KugouConcept
 import com.dd3boh.outertune.source.kugou.KugouLxDownloadAdapter
+import com.dd3boh.outertune.source.kugou.KugouResolvedStream
 import com.dd3boh.outertune.utils.dataStore
 import com.dd3boh.outertune.utils.dlCoroutine
 import com.dd3boh.outertune.utils.get
@@ -313,12 +316,6 @@ class DownloadUtil @Inject constructor(
         qualities: List<String>,
         qualitySelectionKnown: Boolean,
     ) = synchronized(downloadStateLock) {
-        if (com.dd3boh.outertune.source.SourceCapabilities.isConcept(song.source) || song.id.startsWith(com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX)) {
-            pendingDownloadRequests.remove(song.id)
-            failedDownloadRequests.remove(song.id)
-            reportDownloadFailure(song.id, song.title, "已跳过：酷狗概念版歌曲仅支持在线播放，不支持下载", retryable = false)
-            return@synchronized
-        }
         if (downloads.value.containsKey(song.id)) return@synchronized
         if (song.source == null) {
             // 没有可用的音源信息：以前这里是静默 return，用户点下载毫无反应
@@ -342,13 +339,21 @@ class DownloadUtil @Inject constructor(
         val requestId = UUID.randomUUID().toString()
         val job = CoroutineScope(dlCoroutine).launch(start = CoroutineStart.LAZY) {
             try {
-                check(com.dd3boh.outertune.source.SourceCapabilities.canDownload(pending.song)) { "该来源不支持下载" }
+                val isConceptSong = com.dd3boh.outertune.source.SourceCapabilities.isConcept(pending.song.source) || pending.song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX)
+                if (!isConceptSong) {
+                    check(com.dd3boh.outertune.source.SourceCapabilities.canDownload(pending.song)) { "该来源不支持下载" }
+                }
                 // provider 可写性检查只在 IO 协程中执行，保存时仍再次检查拔盘/权限变化。
                 localMgr.ensureWritable()
                 currentCoroutineContext().ensureActive()
                 database.transaction { insert(pending.song) }
                 val quality = pending.currentQuality
-                val resolvedDownload = if (com.dd3boh.outertune.source.SourceCapabilities.isSubsonic(pending.song.source)) {
+                var conceptHeaders: Map<String, String> = emptyMap()
+                val resolvedDownload = if (isConceptSong) {
+                    val stream = KugouConcept.resolveStream(pending.song, quality)
+                    conceptHeaders = stream.headers
+                    Triple(stream.urls.firstOrNull() ?: error("酷狗概念版歌曲未解析到直链"), downloadFileExtension(quality), quality)
+                } else if (com.dd3boh.outertune.source.SourceCapabilities.isSubsonic(pending.song.source)) {
                     val serverId = com.dd3boh.outertune.source.SourceCapabilities.subsonicServerId(pending.song.source)
                         ?: error("音乐服务器配置不存在")
                     val account = com.dd3boh.outertune.source.subsonic.SubsonicServerStore.get(context).getServer(serverId)
@@ -381,12 +386,13 @@ class DownloadUtil @Inject constructor(
                         ensureActive()
                         pending.actualQuality = resolvedDownload.third
                         downloadMgr.enqueue(
-                            mediaId = mediaId,
-                            url = resolvedDownload.first,
-                            displayName = pending.song.title,
-                            fileExtension = resolvedDownload.second,
-                            requestId = requestId,
-                        )
+                        mediaId = mediaId,
+                        url = resolvedDownload.first,
+                        displayName = pending.song.title,
+                        fileExtension = resolvedDownload.second,
+                        requestId = requestId,
+                        headers = if (isConceptSong) conceptHeaders else emptyMap(),
+                    )
                     }
                 }
             } catch (error: Throwable) {
