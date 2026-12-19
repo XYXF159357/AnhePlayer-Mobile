@@ -348,12 +348,11 @@ fun PlayerMenu(
         if (KugouLxDownloadAdapter.isConceptSong(mediaMetadata)) {
             add { itemModifier ->
                 PlayerMenuDownloadAction(
-                    localDateTime = lxDownload,
+                    localDateTime = download,
                     modifier = itemModifier,
-                    viaLx = true,
                     compact = isWideLandscape,
-                    onDownload = { downloadQualityLauncher.launch(mediaMetadata, viaLx = true) },
-                    onRemoveDownload = { lxDownloadId?.let(downloadUtil::delete) },
+                    onDownload = { downloadQualityLauncher.launch(mediaMetadata) },
+                    onRemoveDownload = { downloadUtil.delete(mediaMetadata.id) },
                 )
             }
         } else if (com.dd3boh.outertune.source.SourceCapabilities.canDownload(mediaMetadata)) {
