@@ -39,6 +39,7 @@ import com.dd3boh.outertune.playback.filterDownloadOptionsByScript
 import com.dd3boh.outertune.playback.formatDownloadOptionSize
 import com.dd3boh.outertune.playback.planDownloadQuality
 import com.dd3boh.outertune.source.lx.LxSourceRuntime
+import com.dd3boh.outertune.ui.dialog.DefaultDialog
 import com.dd3boh.outertune.ui.theme.AppStyle
 
 private data class PendingQualityPrompt(
@@ -53,49 +54,77 @@ internal class DownloadQualityLauncher(
     private val onBeforeStandardDownload: (MediaMetadata) -> Unit,
 ) {
     private var prompt by mutableStateOf<PendingQualityPrompt?>(null)
+    private var noQualitySong by mutableStateOf<Pair<MediaMetadata, Boolean>?>(null)
 
     fun launch(song: MediaMetadata, viaLx: Boolean = false) {
         when (val plan = planDownloadQuality(song, viaLx)) {
             is DownloadQualityPlan.Selectable -> {
                 prompt = PendingQualityPrompt(song, plan)
+                noQualitySong = null
             }
             is DownloadQualityPlan.Unknown -> {
-                if (viaLx) {
-                    downloadUtil.downloadViaLx(song, selectedQuality = null, qualitySelectionKnown = false)
-                } else {
-                    onBeforeStandardDownload(song)
-                    downloadUtil.download(song, selectedQuality = null, qualitySelectionKnown = false)
-                }
-                onMenuDismiss()
+                prompt = null
+                noQualitySong = song to viaLx
             }
         }
     }
 
     @Composable
     fun DialogHost() {
-        val current = prompt ?: return
-        DownloadQualityDialog(
-            plan = current.plan,
-            onSelectQuality = { quality ->
-                prompt = null
-                if (current.plan.viaLx) {
-                    downloadUtil.downloadViaLx(
-                        current.originalSong,
-                        selectedQuality = quality,
-                        qualitySelectionKnown = true,
-                    )
-                } else {
-                    onBeforeStandardDownload(current.originalSong)
-                    downloadUtil.download(
-                        current.originalSong,
-                        selectedQuality = quality,
-                        qualitySelectionKnown = true,
-                    )
-                }
-                onMenuDismiss()
-            },
-            onDismiss = { prompt = null },
-        )
+        val current = prompt
+        val noQuality = noQualitySong
+
+        if (current != null) {
+            DownloadQualityDialog(
+                plan = current.plan,
+                onSelectQuality = { quality ->
+                    prompt = null
+                    if (current.plan.viaLx) {
+                        downloadUtil.downloadViaLx(
+                            current.originalSong,
+                            selectedQuality = quality,
+                            qualitySelectionKnown = true,
+                        )
+                    } else {
+                        onBeforeStandardDownload(current.originalSong)
+                        downloadUtil.download(
+                            current.originalSong,
+                            selectedQuality = quality,
+                            qualitySelectionKnown = true,
+                        )
+                    }
+                    onMenuDismiss()
+                },
+                onDismiss = { prompt = null },
+            )
+        } else if (noQuality != null) {
+            val (song, viaLx) = noQuality
+            DefaultDialog(
+                onDismiss = {
+                    noQualitySong = null
+                    onMenuDismiss()
+                },
+                title = { Text(stringResource(R.string.download_quality_unknown_title)) },
+                buttons = {
+                    TextButton(
+                        onClick = {
+                            noQualitySong = null
+                            if (viaLx) {
+                                downloadUtil.downloadViaLx(song, selectedQuality = null, qualitySelectionKnown = false)
+                            } else {
+                                onBeforeStandardDownload(song)
+                                downloadUtil.download(song, selectedQuality = null, qualitySelectionKnown = false)
+                            }
+                            onMenuDismiss()
+                        },
+                    ) {
+                        Text(stringResource(android.R.string.ok))
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.download_quality_unknown_message))
+            }
+        }
     }
 }
 
