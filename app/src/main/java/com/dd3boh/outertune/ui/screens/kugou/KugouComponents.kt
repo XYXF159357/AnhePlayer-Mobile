@@ -803,7 +803,7 @@ private fun KugouSongMenu(
                         if (!saving.value) downloadUtil.delete(song.id)
                     },
                     onDownload = {
-                        if (!saving.value) downloadQualityLauncher.launch(song)
+                        if (!saving.value) downloadQualityLauncher.launch(song, viaLx = true)
                     },
                 )
             }

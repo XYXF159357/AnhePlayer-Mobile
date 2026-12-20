@@ -263,7 +263,7 @@ fun SongMenu(
         } else if (KugouLxDownloadAdapter.isConceptSong(mediaMetadata)) {
             downloadAction(
                 localDateTime = download,
-                onDownload = { downloadQualityLauncher.launch(mediaMetadata) },
+                onDownload = { downloadQualityLauncher.launch(mediaMetadata, viaLx = true) },
                 onRemoveDownload = { downloadUtil.delete(mediaMetadata.id) },
             )
         } else if (com.dd3boh.outertune.source.SourceCapabilities.canDownload(mediaMetadata))

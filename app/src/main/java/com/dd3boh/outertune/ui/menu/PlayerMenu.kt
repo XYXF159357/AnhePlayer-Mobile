@@ -351,7 +351,7 @@ fun PlayerMenu(
                     localDateTime = download,
                     modifier = itemModifier,
                     compact = isWideLandscape,
-                    onDownload = { downloadQualityLauncher.launch(mediaMetadata) },
+                    onDownload = { downloadQualityLauncher.launch(mediaMetadata, viaLx = true) },
                     onRemoveDownload = { downloadUtil.delete(mediaMetadata.id) },
                 )
             }
