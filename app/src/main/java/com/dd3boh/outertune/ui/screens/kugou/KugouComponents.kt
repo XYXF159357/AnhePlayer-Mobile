@@ -779,6 +779,7 @@ private fun KugouSongMenu(
     val lxDownload by remember(lxDownloadId, downloadUtil) {
         downloadUtil.getDownload(lxDownloadId.orEmpty())
     }.collectAsState(initial = null)
+    val download by downloadUtil.getDownload(song.id).collectAsState(initial = null)
     val configuration = LocalConfiguration.current
     val isWideLandscape = configuration.screenWidthDp >= 600 &&
         configuration.screenWidthDp > configuration.screenHeightDp
@@ -793,17 +794,16 @@ private fun KugouSongMenu(
         if (KugouLxDownloadAdapter.isConceptSong(song)) {
             add { modifier ->
                 PlayerMenuDownloadAction(
-                    localDateTime = lxDownload,
+                    localDateTime = download,
                     modifier = modifier,
-                    viaLx = true,
                     compact = isWideLandscape,
                     enabled = !saving.value,
                     onRemoveDownload = {
                         onDismiss()
-                        if (!saving.value) lxDownloadId?.let(downloadUtil::delete)
+                        if (!saving.value) downloadUtil.delete(song.id)
                     },
                     onDownload = {
-                        if (!saving.value) downloadQualityLauncher.launch(song, viaLx = true)
+                        if (!saving.value) downloadQualityLauncher.launch(song)
                     },
                 )
             }

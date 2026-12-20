@@ -73,9 +73,10 @@ class DownloadManagerOt(
         abort: Boolean = false,
         fileExtension: String = ".mka",
         requestId: String = UUID.randomUUID().toString(),
+        headers: Map<String, String> = emptyMap(),
     ) {
         launch(mediaId, requestId) { task ->
-            runUrlDownload(task, url, displayName, abort, fileExtension)
+            runUrlDownload(task, url, displayName, abort, fileExtension, headers)
         }
     }
 
@@ -131,6 +132,7 @@ class DownloadManagerOt(
         displayName: String?,
         abort: Boolean,
         fileExtension: String,
+        headers: Map<String, String> = emptyMap(),
     ) {
         local.ensureWritable()
         ensureTaskActive(task)
@@ -140,11 +142,12 @@ class DownloadManagerOt(
         }
         if (abort) throw IOException("Could not resolve download: $displayName")
 
-        val request = Request.Builder()
+        val builder = Request.Builder()
             .url(url)
             .header("User-Agent", DOWNLOAD_USER_AGENT)
             .header("Accept", "*/*")
-            .build()
+        headers.forEach { (key, value) -> builder.header(key, value) }
+        val request = builder.build()
         val urlPath = request.url.encodedPath.lowercase(java.util.Locale.ROOT)
         if (ENCRYPTED_EXTENSIONS.any { urlPath.endsWith(it) }) {
             throw DownloadInvalidContentException("音源返回加密格式，已拒绝下载")

@@ -24,6 +24,8 @@ import com.dd3boh.outertune.playback.downloadManager.canReconcileDownloadScan
 import com.dd3boh.outertune.playback.downloadManager.withDownloadStorageAccess
 import com.dd3boh.outertune.source.lx.LxSourceRuntime
 import com.dd3boh.outertune.source.kugou.KugouLxDownloadAdapter
+import com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX
+import com.dd3boh.outertune.source.kugou.KugouConcept
 import com.dd3boh.outertune.utils.dataStore
 import com.dd3boh.outertune.utils.dlCoroutine
 import com.dd3boh.outertune.utils.get
@@ -313,12 +315,6 @@ class DownloadUtil @Inject constructor(
         qualities: List<String>,
         qualitySelectionKnown: Boolean,
     ) = synchronized(downloadStateLock) {
-        if (com.dd3boh.outertune.source.SourceCapabilities.isConcept(song.source) || song.id.startsWith(com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX)) {
-            pendingDownloadRequests.remove(song.id)
-            failedDownloadRequests.remove(song.id)
-            reportDownloadFailure(song.id, song.title, "已跳过：酷狗概念版歌曲仅支持在线播放，不支持下载", retryable = false)
-            return@synchronized
-        }
         if (downloads.value.containsKey(song.id)) return@synchronized
         if (song.source == null) {
             // 没有可用的音源信息：以前这里是静默 return，用户点下载毫无反应
@@ -348,6 +344,7 @@ class DownloadUtil @Inject constructor(
                 currentCoroutineContext().ensureActive()
                 database.transaction { insert(pending.song) }
                 val quality = pending.currentQuality
+                var conceptHeaders: Map<String, String> = emptyMap()
                 val resolvedDownload = if (com.dd3boh.outertune.source.SourceCapabilities.isSubsonic(pending.song.source)) {
                     val serverId = com.dd3boh.outertune.source.SourceCapabilities.subsonicServerId(pending.song.source)
                         ?: error("音乐服务器配置不存在")
@@ -365,6 +362,14 @@ class DownloadUtil @Inject constructor(
                         com.dd3boh.outertune.source.subsonic.SubsonicClient(account).downloadUrl(songId),
                         extension,
                         null,
+                    )
+                } else if (com.dd3boh.outertune.source.SourceCapabilities.isConcept(pending.song.source) || pending.song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX)) {
+                    val stream = KugouConcept.resolveStream(pending.song, quality)
+                    conceptHeaders = stream.headers
+                    Triple(
+                        stream.urls.firstOrNull() ?: error("酷狗概念版歌曲未解析到直链"),
+                        downloadFileExtension(quality),
+                        quality,
                     )
                 } else {
                     val audio = LxSourceRuntime.resolveAudio(
@@ -384,9 +389,10 @@ class DownloadUtil @Inject constructor(
                             mediaId = mediaId,
                             url = resolvedDownload.first,
                             displayName = pending.song.title,
-                            fileExtension = resolvedDownload.second,
-                            requestId = requestId,
-                        )
+                        fileExtension = resolvedDownload.second,
+                        requestId = requestId,
+                        headers = conceptHeaders,
+                    )
                     }
                 }
             } catch (error: Throwable) {
