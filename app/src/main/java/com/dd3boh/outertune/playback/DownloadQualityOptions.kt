@@ -49,32 +49,28 @@ private data class MutableQualityEntry(
 
 /** 判断歌曲下载前是否能明确列出可选音质。 */
 internal fun planDownloadQuality(song: MediaMetadata, viaLx: Boolean): DownloadQualityPlan {
-    if (viaLx) {
-        // 只有酷狗概念版歌曲需要通过 toDownloadSong 转换为洛雪源；
-        // 其他洛雪源歌曲（wy/tx/kw/qs/mg）直接解析自身 sourceData。
-        if (SourceCapabilities.isConcept(song.source) || song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX)) {
-            val target = try {
-                KugouLxDownloadAdapter.toDownloadSong(song)
-            } catch (_: IOException) {
-                return DownloadQualityPlan.Unknown(song, viaLx = true)
-            }
-            val parsed = parseQualityMetadata(target.sourceData)
-            return if (parsed.options.isNotEmpty()) {
-                DownloadQualityPlan.Selectable(target, parsed.options, viaLx = true)
-            } else {
-                DownloadQualityPlan.Unknown(target, viaLx = true)
-            }
+    // 概念版歌曲始终走酷狗原生直链下载，不走洛雪源，避免未导入洛雪时报错。
+    val isConceptSong = SourceCapabilities.isConcept(song.source) || song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX)
+    if (isConceptSong) {
+        val parsed = parseQualityMetadata(song.sourceData)
+        return if (parsed.options.isNotEmpty()) {
+            DownloadQualityPlan.Selectable(song, parsed.options, viaLx = false)
         } else {
-            val parsed = parseQualityMetadata(song.sourceData)
-            return if (parsed.options.isNotEmpty()) {
-                DownloadQualityPlan.Selectable(song, parsed.options, viaLx = true)
-            } else {
-                DownloadQualityPlan.Unknown(song, viaLx = true)
-            }
+            DownloadQualityPlan.Unknown(song, viaLx = false)
         }
     }
 
-    // 非 viaLx 路径：概念版歌曲走酷狗原生直链，其他源走各自逻辑
+    if (viaLx) {
+        // 其他洛雪源歌曲（wy/tx/kw/qs/mg）直接解析自身 sourceData。
+        val parsed = parseQualityMetadata(song.sourceData)
+        return if (parsed.options.isNotEmpty()) {
+            DownloadQualityPlan.Selectable(song, parsed.options, viaLx = true)
+        } else {
+            DownloadQualityPlan.Unknown(song, viaLx = true)
+        }
+    }
+
+    // 非 viaLx 路径：其他源走各自逻辑
     val parsed = parseQualityMetadata(song.sourceData)
     return if (parsed.options.isNotEmpty()) {
         DownloadQualityPlan.Selectable(song, parsed.options, viaLx = false)
