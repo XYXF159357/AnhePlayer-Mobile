@@ -466,7 +466,7 @@ class DownloadUtil @Inject constructor(
 
         synchronized(downloadStateLock) {
             if (pendingDownloadRequests[song.id] === pending && pending.matchesRequest(requestId)) {
-                ensureActive()
+                currentCoroutineContext().ensureActive()
                 pending.actualQuality = quality
                 downloadMgr.enqueue(
                     mediaId = song.id,
