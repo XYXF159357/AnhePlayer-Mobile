@@ -154,18 +154,25 @@ internal fun DownloadQualityDialog(
 ) {
     val context = LocalContext.current
     val source = plan.targetSong.source
-    var options by remember(plan.targetSong.id, plan.options) {
+    val isLxRoute = plan.viaLx
+    var options by remember(plan.targetSong.id, plan.options, isLxRoute) {
         mutableStateOf(
-            filterDownloadOptionsByScript(
-                plan.options,
-                LxSourceRuntime.cachedDeclaredQualitiesForSource(source),
-            )
+            if (isLxRoute) {
+                filterDownloadOptionsByScript(
+                    plan.options,
+                    LxSourceRuntime.cachedDeclaredQualitiesForSource(source),
+                )
+            } else {
+                plan.options
+            }
         )
     }
 
-    LaunchedEffect(plan.targetSong.id, source, plan.options) {
-        val declared = LxSourceRuntime.declaredQualitiesForSource(source)
-        options = filterDownloadOptionsByScript(plan.options, declared)
+    if (isLxRoute) {
+        LaunchedEffect(plan.targetSong.id, source, plan.options) {
+            val declared = LxSourceRuntime.declaredQualitiesForSource(source)
+            options = filterDownloadOptionsByScript(plan.options, declared)
+        }
     }
 
     SaltDialogShell(
