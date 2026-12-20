@@ -338,7 +338,10 @@ class DownloadUtil @Inject constructor(
         val requestId = UUID.randomUUID().toString()
         val job = CoroutineScope(dlCoroutine).launch(start = CoroutineStart.LAZY) {
             try {
-                check(com.dd3boh.outertune.source.SourceCapabilities.canDownload(pending.song)) { "该来源不支持下载" }
+                val isConceptSong = com.dd3boh.outertune.source.SourceCapabilities.isConcept(pending.song.source) || pending.song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX)
+                if (!isConceptSong) {
+                    check(com.dd3boh.outertune.source.SourceCapabilities.canDownload(pending.song)) { "该来源不支持下载" }
+                }
                 // provider 可写性检查只在 IO 协程中执行，保存时仍再次检查拔盘/权限变化。
                 localMgr.ensureWritable()
                 currentCoroutineContext().ensureActive()

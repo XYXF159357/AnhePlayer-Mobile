@@ -270,7 +270,7 @@ fun SongMenu(
             downloadAction(
                 localDateTime = download,
                 onDownload = {
-                    downloadQualityLauncher.launch(song.toMediaMetadata())
+                    downloadQualityLauncher.launch(song.toMediaMetadata(), viaLx = true)
                 },
                 onRemoveDownload = {
                     if (song.song.localPath != null) {
