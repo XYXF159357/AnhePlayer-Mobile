@@ -23,6 +23,10 @@ import com.dd3boh.outertune.playback.downloadManager.StagedDownload
 import com.dd3boh.outertune.playback.downloadManager.canReconcileDownloadScan
 import com.dd3boh.outertune.playback.downloadManager.withDownloadStorageAccess
 import com.dd3boh.outertune.source.lx.LxSourceRuntime
+import com.dd3boh.outertune.source.SourceCapabilities
+import com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX
+import com.dd3boh.outertune.source.kugou.KugouAccountStatus
+import com.dd3boh.outertune.source.kugou.KugouConcept
 import com.dd3boh.outertune.source.kugou.KugouLxDownloadAdapter
 import com.dd3boh.outertune.utils.dataStore
 import com.dd3boh.outertune.utils.dlCoroutine
@@ -165,6 +169,27 @@ class DownloadUtil @Inject constructor(
         enqueueDownload(target, selectedQuality, qualitySelectionKnown)
     }
 
+    /** 酷狗概念版原生直链下载：不经过洛雪脚本，直接使用酷狗取流协议解析音频地址并下载。 */
+    fun downloadViaKugouNative(
+        song: MediaMetadata,
+        selectedQuality: String? = null,
+        qualitySelectionKnown: Boolean = selectedQuality != null,
+    ) {
+        if (!SourceCapabilities.isConcept(song.source) && !song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX)) {
+            reportDownloadFailure(song.id, song.title, "仅支持酷狗概念版歌曲", retryable = false)
+            return
+        }
+        if (KugouConcept.accountState.value.status != KugouAccountStatus.SIGNED_IN) {
+            reportDownloadFailure(
+                song.id, song.title,
+                "酷狗账号需要登录，请前往设置",
+                retryable = false,
+            )
+            return
+        }
+        enqueueDownload(song, selectedQuality, qualitySelectionKnown, bypassConceptCheck = true)
+    }
+
     fun download(
         song: SongEntity,
         selectedQuality: String? = null,
@@ -303,17 +328,21 @@ class DownloadUtil @Inject constructor(
         song: MediaMetadata,
         selectedQuality: String? = null,
         qualitySelectionKnown: Boolean = selectedQuality != null,
+        bypassConceptCheck: Boolean = false,
     ) {
         val qualities = downloadQualityFallbacks(selectedQuality ?: DEFAULT_DOWNLOAD_QUALITY)
-        enqueueDownloadWithQualities(song, qualities, qualitySelectionKnown)
+        enqueueDownloadWithQualities(song, qualities, qualitySelectionKnown, bypassConceptCheck)
     }
 
     private fun enqueueDownloadWithQualities(
         song: MediaMetadata,
         qualities: List<String>,
         qualitySelectionKnown: Boolean,
+        bypassConceptCheck: Boolean = false,
     ) = synchronized(downloadStateLock) {
-        if (com.dd3boh.outertune.source.SourceCapabilities.isConcept(song.source) || song.id.startsWith(com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX)) {
+        if (!bypassConceptCheck &&
+            (com.dd3boh.outertune.source.SourceCapabilities.isConcept(song.source) || song.id.startsWith(com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX))
+        ) {
             pendingDownloadRequests.remove(song.id)
             failedDownloadRequests.remove(song.id)
             reportDownloadFailure(song.id, song.title, "已跳过：酷狗概念版歌曲仅支持在线播放，不支持下载", retryable = false)
@@ -342,7 +371,12 @@ class DownloadUtil @Inject constructor(
         val requestId = UUID.randomUUID().toString()
         val job = CoroutineScope(dlCoroutine).launch(start = CoroutineStart.LAZY) {
             try {
-                check(com.dd3boh.outertune.source.SourceCapabilities.canDownload(pending.song)) { "该来源不支持下载" }
+                // 酷狗概念版走原生直链下载，不经过洛雪脚本
+                if (com.dd3boh.outertune.source.SourceCapabilities.isConcept(pending.song.source)) {
+                    downloadViaKugouNativeImpl(pending, requestId)
+                    return@launch
+                }
+                check(com.dd3boh.outertune.source.SourceCapabilities.canDownload(pending.song)) { "该来源不支持下载"
                 // provider 可写性检查只在 IO 协程中执行，保存时仍再次检查拔盘/权限变化。
                 localMgr.ensureWritable()
                 currentCoroutineContext().ensureActive()
@@ -404,6 +438,43 @@ class DownloadUtil @Inject constructor(
             if (pendingDownloadRequests[mediaId] !== pending) job.cancel()
             else {
                 pending.startResolution(job, requestId)
+            }
+        }
+    }
+
+    /** 酷狗概念版原生下载：解析直链后交给 DownloadManagerOt 执行 HTTP 下载。 */
+    private suspend fun downloadViaKugouNativeImpl(
+        pending: PendingDownloadRequest,
+        requestId: String,
+    ) {
+        val song = pending.song
+        val quality = pending.currentQuality
+
+        localMgr.ensureWritable()
+        currentCoroutineContext().ensureActive()
+        database.transaction { insert(pending.song) }
+
+        val resolvedStream = KugouConcept.resolveStream(song, qualityOverride = quality)
+        val url = resolvedStream.urls.firstOrNull()
+            ?: error("酷狗未返回可用的音频地址")
+
+        // 酷狗原生音质与扩展名映射：flac 为无损，其余均为 MP3
+        val ext = when (quality) {
+            "flac" -> ".flac"
+            else -> ".mp3"
+        }
+
+        synchronized(downloadStateLock) {
+            if (pendingDownloadRequests[song.id] === pending && pending.matchesRequest(requestId)) {
+                ensureActive()
+                pending.actualQuality = quality
+                downloadMgr.enqueue(
+                    mediaId = song.id,
+                    url = url,
+                    displayName = song.title,
+                    fileExtension = ext,
+                    requestId = requestId,
+                )
             }
         }
     }

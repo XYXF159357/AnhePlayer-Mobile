@@ -48,6 +48,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalSnackbarHostState
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
@@ -95,6 +97,8 @@ import com.dd3boh.outertune.constants.ShowLyricsKey
 import com.dd3boh.outertune.models.MediaMetadata
 import com.dd3boh.outertune.playback.AudioFadeMath
 import com.dd3boh.outertune.playback.DownloadUtil
+import com.dd3boh.outertune.source.kugou.KugouAccountStatus
+import com.dd3boh.outertune.source.kugou.KugouConcept
 import com.dd3boh.outertune.source.kugou.KugouLxDownloadAdapter
 import com.dd3boh.outertune.ui.component.BigSeekBar
 import com.dd3boh.outertune.ui.component.BottomSheetState
@@ -159,6 +163,7 @@ fun PlayerMenu(
     val downloadUtil = LocalDownloadUtil.current
     val menuState = LocalMenuState.current
     val clipboardManager = LocalClipboard.current
+    val snackbar = LocalSnackbarHostState.current
 
     var showLyrics by rememberPreference(ShowLyricsKey, defaultValue = false)
     val audioFadeEnabled by rememberPreference(AudioFadeEnabledKey, defaultValue = AudioFadeMath.DEFAULT_ENABLED)
@@ -346,14 +351,40 @@ fun PlayerMenu(
             }
         }
         if (KugouLxDownloadAdapter.isConceptSong(mediaMetadata)) {
+            val kugouSignedIn = KugouConcept.accountState.value.status == KugouAccountStatus.SIGNED_IN
             add { itemModifier ->
                 PlayerMenuDownloadAction(
-                    localDateTime = lxDownload,
+                    localDateTime = download,
                     modifier = itemModifier,
-                    viaLx = true,
+                    viaLx = false,
                     compact = isWideLandscape,
-                    onDownload = { downloadQualityLauncher.launch(mediaMetadata, viaLx = true) },
-                    onRemoveDownload = { lxDownloadId?.let(downloadUtil::delete) },
+                    onDownload = {
+                        if (kugouSignedIn) {
+                            downloadUtil.downloadViaKugouNative(mediaMetadata)
+                        } else {
+                            coroutineScope.launch {
+                                val result = snackbar.showSnackbar(
+                                    "酷狗账号需要登录，请前往设置",
+                                    actionLabel = "前往设置",
+                                    withDismissAction = true,
+                                )
+                                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                    navController.navigate("settings/kugou")
+                                } else {
+                                    snackbar.showSnackbar(
+                                        "未登录可使用“洛雪下载”",
+                                        actionLabel = "洛雪下载",
+                                        action = {
+                                            downloadQualityLauncher.launch(mediaMetadata, viaLx = true)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onRemoveDownload = {
+                        downloadUtil.delete(mediaMetadata.id)
+                    },
                 )
             }
         } else if (com.dd3boh.outertune.source.SourceCapabilities.canDownload(mediaMetadata)) {
