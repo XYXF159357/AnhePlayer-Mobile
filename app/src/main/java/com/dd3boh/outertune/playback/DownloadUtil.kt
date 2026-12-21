@@ -317,12 +317,6 @@ class DownloadUtil @Inject constructor(
         qualities: List<String>,
         qualitySelectionKnown: Boolean,
     ) = synchronized(downloadStateLock) {
-        if (com.dd3boh.outertune.source.SourceCapabilities.isConcept(song.source) || song.id.startsWith(com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX)) {
-            pendingDownloadRequests.remove(song.id)
-            failedDownloadRequests.remove(song.id)
-            reportDownloadFailure(song.id, song.title, "已跳过：酷狗概念版歌曲仅支持在线播放，不支持下载", retryable = false)
-            return@synchronized
-        }
         if (downloads.value.containsKey(song.id)) return@synchronized
         if (song.source == null) {
             // 没有可用的音源信息：以前这里是静默 return，用户点下载毫无反应
