@@ -267,6 +267,13 @@ fun SongMenu(
                 onDownload = { downloadQualityLauncher.launch(mediaMetadata, viaLx = true) },
                 onRemoveDownload = { lxDownloadId?.let(downloadUtil::delete) },
             )
+            // 酷狗直链下载（备选，不走洛雪中转）
+            downloadAction(
+                localDateTime = download,
+                viaLx = false,
+                onDownload = { downloadQualityLauncher.launch(mediaMetadata, viaLx = false) },
+                onRemoveDownload = { downloadUtil.delete(mediaMetadata.id) },
+            )
         } else if (com.dd3boh.outertune.source.SourceCapabilities.canDownload(mediaMetadata))
             downloadAction(
                 localDateTime = download,
