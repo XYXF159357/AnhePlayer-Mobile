@@ -65,8 +65,17 @@ internal fun planDownloadQuality(song: MediaMetadata, viaLx: Boolean): DownloadQ
         }
     }
 
-    // 酷狗直链下载：根据 sourceData 中的 hash 字段推断可选音质
-    if (SourceCapabilities.isKugou(song.source) || song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX)) {
+    // 普通酷狗走 Lx 中转下载（和 QQ/网易/酷我一样），提供默认音质选项
+    if (song.source == "kg") {
+        return DownloadQualityPlan.Selectable(
+            song,
+            listOf(DownloadQualityOption("128k"), DownloadQualityOption("320k"), DownloadQualityOption("flac")),
+            viaLx = false,
+        )
+    }
+
+    // 酷狗概念版直链下载：根据 sourceData 中的 hash 字段推断可选音质
+    if (song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX)) {
         val options = mutableListOf<DownloadQualityOption>()
         val info = runCatching { kugouJson.parseToJsonElement(song.sourceData ?: "") as? JsonObject }.getOrNull()
         val hash = info?.text("hash")
