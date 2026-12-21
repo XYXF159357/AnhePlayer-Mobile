@@ -4,6 +4,7 @@
 
 AnhePlayer 可以播放手机里的音乐、导入洛雪歌单、浏览免登录的排行榜，也能通过网易云推荐、酷狗专区或在线电台发现音乐。桌面端请看 [AnhePlayer Windows 版](https://github.com/raclen/AnhePlayer)。
 概念VIP、酷概缓存、酷概下载
+
 ## 下载与系统要求
 
 - [下载最新正式版](https://github.com/raclen/AnhePlayer-Mobile/releases/latest)
