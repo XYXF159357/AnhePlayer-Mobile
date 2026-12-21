@@ -23,6 +23,7 @@ import com.dd3boh.outertune.playback.downloadManager.StagedDownload
 import com.dd3boh.outertune.playback.downloadManager.canReconcileDownloadScan
 import com.dd3boh.outertune.playback.downloadManager.withDownloadStorageAccess
 import com.dd3boh.outertune.source.lx.LxSourceRuntime
+import com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX
 import com.dd3boh.outertune.source.kugou.KugouDownloadResolver
 import com.dd3boh.outertune.source.kugou.KugouLxDownloadAdapter
 import com.dd3boh.outertune.utils.dataStore
@@ -366,7 +367,8 @@ class DownloadUtil @Inject constructor(
                             null,
                         )
                     }
-                    com.dd3boh.outertune.source.SourceCapabilities.isKugou(pending.song.source) -> {
+                    com.dd3boh.outertune.source.SourceCapabilities.isConcept(pending.song.source)
+                        || pending.song.id.startsWith(com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX) -> {
                         val url = kugouResolver.resolveDownloadUrl(pending.song, quality)
                             ?: error("酷狗未返回可用音频地址")
                         Triple(url, downloadFileExtension(quality), quality)

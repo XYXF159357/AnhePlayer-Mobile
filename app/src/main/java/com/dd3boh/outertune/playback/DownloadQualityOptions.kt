@@ -70,11 +70,13 @@ internal fun planDownloadQuality(song: MediaMetadata, viaLx: Boolean): DownloadQ
         val options = mutableListOf<DownloadQualityOption>()
         val info = runCatching { kugouJson.parseToJsonElement(song.sourceData ?: "") as? JsonObject }.getOrNull()
         val hash = info?.text("hash")
-        if (hash != null && hash.isNotBlank() && hash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("128k"))
-        val hqHash = info?.text("hash_320")
-        if (hqHash != null && hqHash.isNotBlank() && hqHash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("320k"))
-        val flacHash = info?.text("hash_flac")
-        if (flacHash != null && flacHash.isNotBlank() && flacHash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("flac"))
+        if (hash != null && hash.isNotBlank() && hash.matches(Regex("[a-f0-9]{32}"))) {
+            // 概念版歌曲的 hash 可用时，总是提供三档音质让用户选择；
+            // 若所选音质在 /v5/url 中不可用，接口会返回空，下载失败时给出明确提示。
+            options.add(DownloadQualityOption("128k"))
+            options.add(DownloadQualityOption("320k"))
+            options.add(DownloadQualityOption("flac"))
+        }
         if (options.isNotEmpty()) {
             return DownloadQualityPlan.Selectable(song, options, viaLx = false)
         }
