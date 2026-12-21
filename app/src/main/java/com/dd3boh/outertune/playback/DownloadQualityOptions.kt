@@ -70,11 +70,11 @@ internal fun planDownloadQuality(song: MediaMetadata, viaLx: Boolean): DownloadQ
         val options = mutableListOf<DownloadQualityOption>()
         val info = runCatching { kugouJson.parseToJsonElement(song.sourceData) as? JsonObject }.getOrNull()
         val hash = info?.text("hash")
-        if (hash.isNotBlank() && hash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("128k"))
+        if (hash != null && hash.isNotBlank() && hash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("128k"))
         val hqHash = info?.text("hash_320")
-        if (hqHash.isNotBlank() && hqHash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("320k"))
+        if (hqHash != null && hqHash.isNotBlank() && hqHash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("320k"))
         val flacHash = info?.text("hash_flac")
-        if (flacHash.isNotBlank() && flacHash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("flac"))
+        if (flacHash != null && flacHash.isNotBlank() && flacHash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("flac"))
         if (options.isNotEmpty()) {
             return DownloadQualityPlan.Selectable(song, options, viaLx = false)
         }
