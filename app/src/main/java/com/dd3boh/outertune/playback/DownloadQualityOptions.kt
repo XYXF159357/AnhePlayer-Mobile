@@ -68,7 +68,7 @@ internal fun planDownloadQuality(song: MediaMetadata, viaLx: Boolean): DownloadQ
     // 酷狗直链下载：根据 sourceData 中的 hash 字段推断可选音质
     if (SourceCapabilities.isKugou(song.source) || song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX)) {
         val options = mutableListOf<DownloadQualityOption>()
-        val info = runCatching { kugouJson.parseToJsonElement(song.sourceData) as? JsonObject }.getOrNull()
+        val info = runCatching { kugouJson.parseToJsonElement(song.sourceData ?: "") as? JsonObject }.getOrNull()
         val hash = info?.text("hash")
         if (hash != null && hash.isNotBlank() && hash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("128k"))
         val hqHash = info?.text("hash_320")
