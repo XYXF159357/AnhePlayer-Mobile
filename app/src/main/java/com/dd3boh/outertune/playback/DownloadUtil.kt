@@ -367,7 +367,7 @@ class DownloadUtil @Inject constructor(
                         )
                     }
                     com.dd3boh.outertune.source.SourceCapabilities.isKugou(pending.song.source) -> {
-                        val url = kugouResolver.resolveDownloadUrl(pending.song)
+                        val url = kugouResolver.resolveDownloadUrl(pending.song, quality)
                             ?: error("酷狗未返回可用音频地址")
                         Triple(url, downloadFileExtension(quality), quality)
                     }

@@ -21,7 +21,7 @@ internal object KugouDownloadResolver {
     }
 
     /** 解析歌曲的下载直链；失败返回 null，不抛向 UI。 */
-    suspend fun resolveDownloadUrl(song: MediaMetadata): String? = runCatching {
+    suspend fun resolveDownloadUrl(song: MediaMetadata, quality: String = "128k"): String? = runCatching {
         if (!::store.isInitialized) throw IOException("酷狗下载解析器尚未初始化")
         val info = song.sourceData?.let {
             kugouJson.parseToJsonElement(it) as? JsonObject
@@ -29,8 +29,8 @@ internal object KugouDownloadResolver {
         val hash = info.text("hash") ?: throw IOException("歌曲缺少 hash")
         require(hash.matches(Regex("[a-f0-9]{32}"))) { "歌曲 hash 格式不正确" }
         val session = store.read()
-        val quality = KugouPlaybackProtocol.normalizeQuality("128k")
-        val query = KugouPlaybackProtocol.query(info, session, quality)
+        val normalizedQuality = KugouPlaybackProtocol.normalizeQuality(quality)
+        val query = KugouPlaybackProtocol.query(info, session, normalizedQuality)
         val response = KugouApi { session }
             .request("/v5/url", query = query, router = "trackercdn.kugou.com", checkBusiness = false)
         val candidates = KugouPlaybackProtocol.urls(response)
