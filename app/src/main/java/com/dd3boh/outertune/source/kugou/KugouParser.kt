@@ -75,8 +75,16 @@ internal object KugouParser {
             put("hash", hash)
             put("album_id", albumId)
             put("album_audio_id", audioId)
-            put("hash_320", item.text("HQFileHash", "320hash", "hash_320").ifBlank { audio.text("hash_320") }.lowercase())
-            put("hash_flac", item.text("SQFileHash", "sqhash", "hash_flac").ifBlank { audio.text("hash_flac") }.lowercase())
+            put("hash_320", item.text("HQFileHash", "320hash", "hash_320")
+                .ifBlank { audio.text("hash_320") }
+                .ifBlank { item.text("ResFileHash", "res_hash") }
+                .ifBlank { trans.text("ogg_320_hash", "ogg_128_hash") }
+                .lowercase())
+            put("hash_flac", item.text("SQFileHash", "sqhash", "hash_flac")
+                .ifBlank { audio.text("hash_flac") }
+                .ifBlank { item.text("ResFileHash", "res_hash") }
+                .ifBlank { trans.text("ogg_128_hash", "ogg_320_hash") }
+                .lowercase())
         }
         return MediaMetadata(
             id = KUGOU_CONCEPT_ID_PREFIX + hash,
