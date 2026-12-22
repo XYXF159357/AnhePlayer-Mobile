@@ -20,8 +20,8 @@ internal object KugouPlaybackProtocol {
     fun qualityForLoad(preferred: String, previous: String?, byteOffset: Long): String =
         normalizeQuality(if (byteOffset > 0 && previous != null) previous else preferred)
 
-    fun query(info: JsonObject, session: KugouSession, quality: String = DEFAULT_QUALITY): Map<String, String> {
-        val hash = info.text("hash").lowercase(Locale.ROOT)
+    fun query(info: JsonObject, session: KugouSession, quality: String = DEFAULT_QUALITY, hashOverride: String? = null): Map<String, String> {
+        val hash = (hashOverride ?: info.text("hash")).lowercase(Locale.ROOT)
         val trackerQuality = when (normalizeQuality(quality)) {
             "320k" -> "320"
             "flac" -> "flac"

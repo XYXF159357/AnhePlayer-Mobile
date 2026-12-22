@@ -2,6 +2,8 @@ package com.dd3boh.outertune.source.kugou
 
 import android.content.Context
 import com.dd3boh.outertune.models.MediaMetadata
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import java.io.IOException
 
@@ -21,20 +23,27 @@ internal object KugouDownloadResolver {
     }
 
     /** 解析歌曲的下载直链；失败返回 null，不抛向 UI。 */
-    suspend fun resolveDownloadUrl(song: MediaMetadata, quality: String = "128k"): String? = runCatching {
-        if (!::store.isInitialized) throw IOException("酷狗下载解析器尚未初始化")
-        val info = song.sourceData?.let {
-            kugouJson.parseToJsonElement(it) as? JsonObject
-        } ?: throw IOException("歌曲缺少酷狗参数")
-        val hash = info.text("hash") ?: throw IOException("歌曲缺少 hash")
-        require(hash.matches(Regex("[a-f0-9]{32}"))) { "歌曲 hash 格式不正确" }
-        val session = store.read()
-        val normalizedQuality = KugouPlaybackProtocol.normalizeQuality(quality)
-        val query = KugouPlaybackProtocol.query(info, session, normalizedQuality)
-        val response = KugouApi { session }
-            .request("/v5/url", query = query, router = "trackercdn.kugou.com", checkBusiness = false)
-        val candidates = KugouPlaybackProtocol.urls(response)
-        candidates.firstOrNull { it.isNotBlank() }
-            ?: throw KugouPlaybackProtocol.unavailable(response)
-    }.getOrNull()
+    suspend fun resolveDownloadUrl(song: MediaMetadata, quality: String = "128k"): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!::store.isInitialized) throw IOException("酷狗下载解析器尚未初始化")
+            val info = song.sourceData?.let {
+                kugouJson.parseToJsonElement(it) as? JsonObject
+            } ?: throw IOException("歌曲缺少酷狗参数")
+            val normalizedQuality = KugouPlaybackProtocol.normalizeQuality(quality)
+            val hashField = when (normalizedQuality) {
+                "320k" -> "hash_320"
+                "flac" -> "hash_flac"
+                else -> "hash"
+            }
+            val hash = info.text(hashField) ?: throw IOException("歌曲缺少 $hashField")
+            require(hash.matches(Regex("[a-f0-9]{32}"))) { "歌曲 $hashField 格式不正确" }
+            val session = store.read()
+            val query = KugouPlaybackProtocol.query(info, session, normalizedQuality, hash)
+            val response = KugouApi { session }
+                .request("/v5/url", query = query, router = "trackercdn.kugou.com", checkBusiness = false)
+            val candidates = KugouPlaybackProtocol.urls(response)
+            candidates.firstOrNull { it.isNotBlank() }
+                ?: throw KugouPlaybackProtocol.unavailable(response)
+        }.getOrNull()
+    }
 }

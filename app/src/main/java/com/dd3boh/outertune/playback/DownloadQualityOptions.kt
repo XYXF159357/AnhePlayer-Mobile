@@ -65,7 +65,7 @@ internal fun planDownloadQuality(song: MediaMetadata, viaLx: Boolean): DownloadQ
         }
     }
 
-    // 普通酷狗走 Lx 中转下载（和 QQ/网易/酷我一样），提供默认音质选项
+    // 普通酷狗下载：在 DownloadUtil 中走 LxSourceRuntime 解析，此处仅提供默认音质选项
     if (song.source == "kg") {
         return DownloadQualityPlan.Selectable(
             song,
@@ -74,18 +74,16 @@ internal fun planDownloadQuality(song: MediaMetadata, viaLx: Boolean): DownloadQ
         )
     }
 
-    // 酷狗概念版直链下载：根据 sourceData 中的 hash 字段推断可选音质
+    // 酷狗概念版直链下载：根据 sourceData 中各自音质的 hash 字段推断可选音质
     if (song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX)) {
         val options = mutableListOf<DownloadQualityOption>()
         val info = runCatching { kugouJson.parseToJsonElement(song.sourceData ?: "") as? JsonObject }.getOrNull()
-        val hash = info?.text("hash")
-        if (hash != null && hash.isNotBlank() && hash.matches(Regex("[a-f0-9]{32}"))) {
-            // 概念版歌曲的 hash 可用时，总是提供三档音质让用户选择；
-            // 若所选音质在 /v5/url 中不可用，接口会返回空，下载失败时给出明确提示。
-            options.add(DownloadQualityOption("128k"))
-            options.add(DownloadQualityOption("320k"))
-            options.add(DownloadQualityOption("flac"))
-        }
+        val hash = info?.text("hash")?.takeUnless { it.isBlank() }
+        if (hash != null && hash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("128k"))
+        val hqHash = info?.text("hash_320")?.takeUnless { it.isBlank() }
+        if (hqHash != null && hqHash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("320k"))
+        val flacHash = info?.text("hash_flac")?.takeUnless { it.isBlank() }
+        if (flacHash != null && flacHash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("flac"))
         if (options.isNotEmpty()) {
             return DownloadQualityPlan.Selectable(song, options, viaLx = false)
         }
