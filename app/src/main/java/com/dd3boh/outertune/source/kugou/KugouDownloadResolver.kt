@@ -35,7 +35,7 @@ internal object KugouDownloadResolver {
                 "flac" -> "hash_flac"
                 else -> "hash"
             }
-            val hash = info.text(hashField) ?: throw IOException("歌曲缺少 $hashField")
+            val hash = info.text(hashField)?.lowercase() ?: throw IOException("歌曲缺少 $hashField")
             require(hash.matches(Regex("[a-f0-9]{32}"))) { "歌曲 $hashField 格式不正确" }
             val session = store.read()
             val query = KugouPlaybackProtocol.query(info, session, normalizedQuality, hash)
