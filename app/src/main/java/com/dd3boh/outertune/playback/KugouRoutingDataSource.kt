@@ -6,7 +6,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX
 
-/** 让概念版和音乐服务器直连独立于通用的在线播放缓存。 */
+/** 概念版歌曲走播放缓存（CacheDataSource），下次同品质播放可直接命中本地缓存。 */
 internal class KugouRoutingDataSource(
     private val cached: DataSource,
     private val online: DataSource,
@@ -45,4 +45,4 @@ internal data class ServerDirectPlayback(val locator: Uri)
 internal object ServerOfflinePlayback
 
 internal fun usesOnlineOnlyDataSource(mediaId: String?, customData: Any?): Boolean =
-    mediaId?.startsWith(KUGOU_CONCEPT_ID_PREFIX) == true || customData === EphemeralOnlinePlayback
+    customData === EphemeralOnlinePlayback

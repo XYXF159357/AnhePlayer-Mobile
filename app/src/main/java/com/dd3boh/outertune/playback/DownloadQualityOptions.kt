@@ -3,7 +3,11 @@ package com.dd3boh.outertune.playback
 import android.content.Context
 import android.text.format.Formatter
 import com.dd3boh.outertune.models.MediaMetadata
+import com.dd3boh.outertune.source.SourceCapabilities
+import com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX
 import com.dd3boh.outertune.source.kugou.KugouLxDownloadAdapter
+import com.dd3boh.outertune.source.kugou.kugouJson
+import com.dd3boh.outertune.source.kugou.text
 import com.dd3boh.outertune.source.lx.lxJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -58,6 +62,30 @@ internal fun planDownloadQuality(song: MediaMetadata, viaLx: Boolean): DownloadQ
             DownloadQualityPlan.Selectable(target, parsed.options, viaLx = true)
         } else {
             DownloadQualityPlan.Unknown(target, viaLx = true)
+        }
+    }
+
+    // 普通酷狗下载：在 DownloadUtil 中走 LxSourceRuntime 解析，此处仅提供默认音质选项
+    if (song.source == "kg") {
+        return DownloadQualityPlan.Selectable(
+            song,
+            listOf(DownloadQualityOption("128k"), DownloadQualityOption("320k"), DownloadQualityOption("flac")),
+            viaLx = false,
+        )
+    }
+
+    // 酷狗概念版直链下载：根据 sourceData 中各自音质的 hash 字段推断可选音质
+    if (song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX)) {
+        val options = mutableListOf<DownloadQualityOption>()
+        val info = runCatching { kugouJson.parseToJsonElement(song.sourceData ?: "") as? JsonObject }.getOrNull()
+        val hash = info?.text("hash")?.lowercase()?.takeUnless { it.isBlank() }
+        if (hash != null && hash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("128k"))
+        val hqHash = info?.text("hash_320")?.lowercase()?.takeUnless { it.isBlank() }
+        if (hqHash != null && hqHash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("320k"))
+        val flacHash = info?.text("hash_flac")?.lowercase()?.takeUnless { it.isBlank() }
+        if (flacHash != null && flacHash.matches(Regex("[a-f0-9]{32}"))) options.add(DownloadQualityOption("flac"))
+        if (options.isNotEmpty()) {
+            return DownloadQualityPlan.Selectable(song, options, viaLx = false)
         }
     }
 
