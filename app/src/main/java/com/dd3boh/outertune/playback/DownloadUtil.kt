@@ -397,7 +397,6 @@ class DownloadUtil @Inject constructor(
                         )
                     }
                 }
-                }
                 // 记录实际解析到的音质，成功后与请求音质对比，降档时提示用户
                 synchronized(downloadStateLock) {
                     // 用户可在脚本解析期间取消；旧解析不能重新启动已取消或替换的下载。
