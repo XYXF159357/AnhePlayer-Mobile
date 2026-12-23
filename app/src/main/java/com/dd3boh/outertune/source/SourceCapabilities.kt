@@ -6,9 +6,11 @@ import com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX
 
 object SourceCapabilities {
     private val lxSources = setOf("kg", "wy", "tx", "kw", "qs", "mg")
+    private val kugouSources = setOf("kg", KUGOU_CONCEPT_SOURCE)
     private const val SUBSONIC_SOURCE_PREFIX = "subsonic:"
     fun isConcept(source: String?): Boolean = source == KUGOU_CONCEPT_SOURCE
     fun isLx(source: String?): Boolean = source in lxSources
+    fun isKugou(source: String?): Boolean = source in kugouSources
     fun isSubsonic(source: String?): Boolean = source?.startsWith(SUBSONIC_SOURCE_PREFIX) == true &&
         source.removePrefix(SUBSONIC_SOURCE_PREFIX).isNotBlank()
     fun subsonicServerId(source: String?): String? =
@@ -20,6 +22,6 @@ object SourceCapabilities {
         isSubsonic(song.source) && !song.isLocal && !song.sourceId.isNullOrBlank() &&
             song.id == "${song.source}:${song.sourceId}"
     fun canDownload(source: String?, isLocal: Boolean = false): Boolean =
-        !isLocal && (isLx(source) || isSubsonic(source))
-    fun canDownload(song: MediaMetadata): Boolean = !song.id.startsWith(KUGOU_CONCEPT_ID_PREFIX) && canDownload(song.source, song.isLocal)
+        !isLocal && (isLx(source) || isSubsonic(source) || isKugou(source))
+    fun canDownload(song: MediaMetadata): Boolean = canDownload(song.source, song.isLocal)
 }

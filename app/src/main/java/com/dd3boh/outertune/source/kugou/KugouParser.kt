@@ -12,6 +12,9 @@ internal object KugouParser {
     private fun cover(value: String): String? = value.replace("{size}", "480").replace("http://", "https://").takeIf { it.startsWith("https://") }
     private val hashRegex = Regex("[a-f0-9]{32}")
 
+    /** 只保留 32 位小写十六进制 hash，否则返回 null。 */
+    private fun cleanHash(value: String): String? = value.lowercase().takeIf(hashRegex::matches)
+
     fun songHash(item: JsonObject): String? {
         val audio = item.obj("audio_info")
         val deprecated = item.obj("deprecated")
@@ -70,13 +73,21 @@ internal object KugouParser {
         val audioId = item.text("album_audio_id", "MixSongID", "mixsongid")
             .ifBlank { item.obj("base").text("album_audio_id") }.ifBlank { related.text("album_audio_id") }
             .ifBlank { item.text("audio_id", "Audioid", "songid", "ID") }
+        val hqHash = cleanHash(item.text("HQFileHash", "320hash", "hash_320")
+            .ifBlank { audio.text("hash_320") }
+            .ifBlank { item.text("ResFileHash", "res_hash") }
+            .ifBlank { trans.text("ogg_320_hash", "ogg_128_hash") })
+        val flacHash = cleanHash(item.text("SQFileHash", "sqhash", "hash_flac")
+            .ifBlank { audio.text("hash_flac") }
+            .ifBlank { item.text("ResFileHash", "res_hash") }
+            .ifBlank { trans.text("ogg_128_hash", "ogg_320_hash") })
         val raw = buildJsonObject {
             put("version", 1)
             put("hash", hash)
             put("album_id", albumId)
             put("album_audio_id", audioId)
-            put("hash_320", item.text("HQFileHash", "320hash", "hash_320").ifBlank { audio.text("hash_320") })
-            put("hash_flac", item.text("SQFileHash", "sqhash", "hash_flac").ifBlank { audio.text("hash_flac") })
+            put("hash_320", hqHash ?: "")
+            put("hash_flac", flacHash ?: "")
         }
         return MediaMetadata(
             id = KUGOU_CONCEPT_ID_PREFIX + hash,

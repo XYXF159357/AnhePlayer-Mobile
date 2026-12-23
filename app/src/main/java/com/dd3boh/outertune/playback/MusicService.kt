@@ -1175,6 +1175,11 @@ class MusicService : MediaLibraryService(),
                 }
             )
             .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
+            .setCacheKeyFactory { dataSpec ->
+                val baseKey = dataSpec.key ?: dataSpec.uri.toString()
+                val quality = dataSpec.customData?.let { it as? String } ?: "default"
+                "concept_cache_${baseKey}_$quality"
+            }
     }
 
     private fun createDataSourceFactory(): DataSource.Factory {
@@ -1255,7 +1260,9 @@ class MusicService : MediaLibraryService(),
                 check(cached.version == com.dd3boh.outertune.source.kugou.KugouConcept.sessionVersion.value) { "酷狗账号已变化，请重新播放" }
                 reportPlaybackPathLoad(dataSpec.uri, PlaybackPlatform.CONCEPT)
                 return@Factory dataSpec.buildUpon().setUri(cached.stream.urls[cached.candidate])
-                    .setHttpRequestHeaders(cached.stream.headers).build()
+                    .setHttpRequestHeaders(cached.stream.headers)
+                    .setCustomData(quality)
+                    .build()
             }
             if (!serverTrack) {
                 fallbackPlaybackRoutes[dataSpec.uri]?.let { route ->

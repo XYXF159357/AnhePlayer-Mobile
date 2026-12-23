@@ -812,6 +812,8 @@ private fun KugouSongMenu(
     val lxDownload by remember(lxDownloadId, downloadUtil) {
         downloadUtil.getDownload(lxDownloadId.orEmpty())
     }.collectAsState(initial = null)
+    // 酷狗直链下载状态（按原歌曲 id 索引，与洛雪中转条目分开）
+    val directDownload by downloadUtil.getDownload(song.id).collectAsState(initial = null)
     val configuration = LocalConfiguration.current
     val isWideLandscape = configuration.screenWidthDp >= 600 &&
         configuration.screenWidthDp > configuration.screenHeightDp
@@ -837,6 +839,23 @@ private fun KugouSongMenu(
                     },
                     onDownload = {
                         if (!saving.value) downloadQualityLauncher.launch(song, viaLx = true)
+                    },
+                )
+            }
+            // 酷狗直链下载（备选，不走洛雪中转）
+            add { modifier ->
+                PlayerMenuDownloadAction(
+                    localDateTime = directDownload,
+                    modifier = modifier,
+                    viaLx = false,
+                    compact = isWideLandscape,
+                    enabled = !saving.value,
+                    onRemoveDownload = {
+                        onDismiss()
+                        if (!saving.value) downloadUtil.delete(song.id)
+                    },
+                    onDownload = {
+                        if (!saving.value) downloadQualityLauncher.launch(song, viaLx = false)
                     },
                 )
             }

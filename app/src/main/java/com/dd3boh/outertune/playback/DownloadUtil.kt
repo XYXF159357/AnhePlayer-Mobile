@@ -27,6 +27,8 @@ import com.dd3boh.outertune.playback.qmc.QmcKeyException
 import com.dd3boh.outertune.playback.qmc.QmcMemoryKeyStore
 import com.dd3boh.outertune.playback.qmc.QmcStreamCipher
 import com.dd3boh.outertune.source.lx.LxSourceRuntime
+import com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX
+import com.dd3boh.outertune.source.kugou.KugouDownloadResolver
 import com.dd3boh.outertune.source.kugou.KugouLxDownloadAdapter
 import com.dd3boh.outertune.utils.dataStore
 import com.dd3boh.outertune.utils.dlCoroutine
@@ -94,6 +96,9 @@ class DownloadUtil @Inject constructor(
     private val tag = DownloadUtil::class.simpleName.orEmpty()
     val downloads = MutableStateFlow<Map<String, LocalDateTime>>(emptyMap())
     var isProcessingDownloads = MutableStateFlow(false)
+
+    /** 酷狗直链下载解析器，随 DownloadUtil 一起初始化。 */
+    private val kugouResolver = KugouDownloadResolver.apply { init(context) }
     private val pendingDownloadRequests = ConcurrentHashMap<String, PendingDownloadRequest>()
     // 取消、替换与终态事件在同一锁内对账，避免已排队的旧事件恢复已删除的下载。
     private val downloadStateLock = Any()
@@ -317,12 +322,6 @@ class DownloadUtil @Inject constructor(
         qualities: List<String>,
         qualitySelectionKnown: Boolean,
     ) = synchronized(downloadStateLock) {
-        if (com.dd3boh.outertune.source.SourceCapabilities.isConcept(song.source) || song.id.startsWith(com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX)) {
-            pendingDownloadRequests.remove(song.id)
-            failedDownloadRequests.remove(song.id)
-            reportDownloadFailure(song.id, song.title, "已跳过：酷狗概念版歌曲仅支持在线播放，不支持下载", retryable = false)
-            return@synchronized
-        }
         if (downloads.value.containsKey(song.id)) return@synchronized
         if (song.source == null) {
             // 没有可用的音源信息：以前这里是静默 return，用户点下载毫无反应
@@ -352,39 +351,52 @@ class DownloadUtil @Inject constructor(
                 currentCoroutineContext().ensureActive()
                 database.transaction { insert(pending.song) }
                 val quality = pending.currentQuality
-                val resolvedDownload = if (com.dd3boh.outertune.source.SourceCapabilities.isSubsonic(pending.song.source)) {
-                    val serverId = com.dd3boh.outertune.source.SourceCapabilities.subsonicServerId(pending.song.source)
-                        ?: error("音乐服务器配置不存在")
-                    val account = com.dd3boh.outertune.source.subsonic.SubsonicServerStore.get(context).getServer(serverId)
-                        ?: error("音乐服务器配置不存在")
-                    val songId = pending.song.sourceId?.takeIf(String::isNotBlank)
-                        ?: error("服务器歌曲编号缺失")
-                    val extension = pending.song.sourceData
-                        ?.trim()
-                        ?.removePrefix(".")
-                        ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) }
-                        ?.let { ".$it" }
-                        ?: ".mp3"
-                    ResolvedDownload(
-                        url = com.dd3boh.outertune.source.subsonic.SubsonicClient(account).downloadUrl(songId),
-                        extension = extension,
-                        quality = null,
-                    )
-                } else {
-                    val audio = LxSourceRuntime.resolveAudio(
-                        pending.song,
-                        qualityOverride = quality,
-                        allowAnyQualityIfUnknown = !pending.qualitySelectionKnown,
-                    )
-                    // 仅在进程内存中持有派生后的解密器，不将 ekey 写入任何状态或存储。
-                    val cipher = audio.ekey?.let { QmcCipherFactory.fromEkey(it) }
-                        ?: QmcMemoryKeyStore.default.findCipher(audio.url)
-                    ResolvedDownload(
-                        url = audio.url,
-                        extension = downloadFileExtension(audio.quality),
-                        quality = audio.quality,
-                        qmcCipher = cipher,
-                    )
+                val resolvedDownload = when {
+                    com.dd3boh.outertune.source.SourceCapabilities.isSubsonic(pending.song.source) -> {
+                        val serverId = com.dd3boh.outertune.source.SourceCapabilities.subsonicServerId(pending.song.source)
+                            ?: error("音乐服务器配置不存在")
+                        val account = com.dd3boh.outertune.source.subsonic.SubsonicServerStore.get(context).getServer(serverId)
+                            ?: error("音乐服务器配置不存在")
+                        val songId = pending.song.sourceId?.takeIf(String::isNotBlank)
+                            ?: error("服务器歌曲编号缺失")
+                        val extension = pending.song.sourceData
+                            ?.trim()
+                            ?.removePrefix(".")
+                            ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) }
+                            ?.let { ".$it" }
+                            ?: ".mp3"
+                        ResolvedDownload(
+                            url = com.dd3boh.outertune.source.subsonic.SubsonicClient(account).downloadUrl(songId),
+                            extension = extension,
+                            quality = null,
+                        )
+                    }
+                    com.dd3boh.outertune.source.SourceCapabilities.isConcept(pending.song.source)
+                        || pending.song.id.startsWith(com.dd3boh.outertune.source.kugou.KUGOU_CONCEPT_ID_PREFIX) -> {
+                        val url = kugouResolver.resolveDownloadUrl(pending.song, quality)
+                            ?: error("酷狗未返回可用音频地址")
+                        ResolvedDownload(
+                            url = url,
+                            extension = downloadFileExtension(quality),
+                            quality = quality,
+                        )
+                    }
+                    else -> {
+                        val audio = LxSourceRuntime.resolveAudio(
+                            pending.song,
+                            qualityOverride = quality,
+                            allowAnyQualityIfUnknown = !pending.qualitySelectionKnown,
+                        )
+                        val cipher = audio.ekey?.let { QmcCipherFactory.fromEkey(it) }
+                            ?: QmcMemoryKeyStore.default.findCipher(audio.url)
+                        ResolvedDownload(
+                            url = audio.url,
+                            extension = downloadFileExtension(audio.quality),
+                            quality = audio.quality,
+                            qmcCipher = cipher,
+                        )
+                    }
+                }
                 }
                 // 记录实际解析到的音质，成功后与请求音质对比，降档时提示用户
                 synchronized(downloadStateLock) {
